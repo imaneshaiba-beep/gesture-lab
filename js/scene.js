@@ -4,6 +4,7 @@
 const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js");
 const { HandControl, HAND_CONNECTIONS } = window;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const isTouch = matchMedia("(pointer: coarse)").matches; // téléphone / tablette
 const $ = (s) => document.querySelector(s);
 
 // ---------- les formes : mêmes sommets, seuls les paramètres du shader changent → morphing fluide ----------
@@ -98,7 +99,8 @@ void main(){
 // ---------- scène ----------
 const canvas = $("canvas.stage");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// téléphone : un peu moins de pixels, pour laisser de la puissance à la détection de la main
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.75 : 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 camera.position.z = 6;
@@ -108,7 +110,7 @@ const uniforms = {
   uGlitch: { value: 0 }, uLight: { value: new THREE.Vector2(0.4, 0.5) },
 };
 const mesh = new THREE.Mesh(
-  new THREE.SphereGeometry(1, 320, 320),
+  new THREE.SphereGeometry(1, isTouch ? 200 : 320, isTouch ? 200 : 320), // moins de sommets sur téléphone
   new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader })
 );
 scene.add(mesh);
@@ -118,7 +120,21 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  mesh.scale.setScalar(Math.min(1, (w / h) * 0.8) * 0.88);
+  let scale = Math.min(1, (w / h) * 1.1) * 0.88, y = 0;
+
+  // Téléphone en portrait : la forme reste dans l'espace libre entre l'aperçu caméra et le texte du bas,
+  // même quand elle respire (Fleur + main ouverte ≈ 1,5 × son rayon).
+  if (w <= 760 && h > w) {
+    const pv = $(".preview"), st = $(".status");
+    const top = pv.offsetTop + pv.offsetHeight + 10;      // offsetTop ignore l'animation d'apparition
+    const bottom = st.offsetTop + st.offsetHeight - 34;   // au-dessus d'une ligne de statut
+    const px = (2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h; // pixels → unités 3D
+    const MAX_REACH = 1.5;
+    scale = Math.min(scale, ((bottom - top) / 2) * px / MAX_REACH, (w / 2 - 8) * px / MAX_REACH);
+    y = (h / 2 - (top + bottom) / 2) * px;
+  }
+  mesh.scale.setScalar(scale);
+  mesh.position.y = y;
 }
 addEventListener("resize", resize);
 resize();
@@ -188,6 +204,7 @@ const pv = $(".preview canvas"), pctx = pv.getContext("2d");
 $(".preview .frame").prepend(hand.video);
 let hovered = null, handOpen = false;
 
+if (isTouch) status.textContent = "Ou glisse simplement du doigt.";
 const say = (t) => { if (document.body.classList.contains("hand-on")) status.textContent = t; };
 
 toggle.addEventListener("click", async () => {
@@ -297,7 +314,7 @@ function tick() {
   uniforms.uLight.value.set(lerp(uniforms.uLight.value.x, S.pointer.x, k), lerp(uniforms.uLight.value.y, -S.pointer.y, k));
 
   renderer.render(scene, camera);
-  if (favLink && !reduceMotion && ++favFrame % 15 === 0) updateFavicon();
+  if (favLink && !reduceMotion && !isTouch && ++favFrame % 15 === 0) updateFavicon(); // pas d'onglet visible sur téléphone
   requestAnimationFrame(tick);
 }
 canvas.classList.add("is-ready");

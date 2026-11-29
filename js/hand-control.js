@@ -65,6 +65,7 @@ class HandControl extends EventTarget {
     this.s = { ...SETTINGS, ...settings };
     this.video = document.createElement("video");
     Object.assign(this.video, { muted: true, playsInline: true, autoplay: true });
+    this.video.setAttribute("playsinline", ""); // iOS : sinon la vidéo s'ouvre en plein écran
     this.running = false;
     this._fx = new OneEuro(this.s.FILTER_MIN_CUTOFF, this.s.FILTER_BETA);
     this._fy = new OneEuro(this.s.FILTER_MIN_CUTOFF, this.s.FILTER_BETA);
@@ -76,10 +77,15 @@ class HandControl extends EventTarget {
 
   async start() {
     if (this.running) return;
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    if (!window.isSecureContext) {
       // la caméra n'est disponible qu'en https://, sur localhost / 127.0.0.1 (et file:// dans Chrome)
       this._status("error", "Caméra indisponible ici : ouvre la page en https:// (ou avec Live Server en local).");
       throw new Error("insecure-context");
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      // cas typique sur téléphone : navigateur intégré d'Instagram, d'un lecteur de QR code…
+      this._status("error", "Ce navigateur bloque la caméra : ouvre la page dans Safari ou Chrome.");
+      throw new Error("no-getusermedia");
     }
     try {
       this._status("loading", "Autorise la caméra…");
@@ -123,12 +129,13 @@ class HandControl extends EventTarget {
     const base = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${this.s.MEDIAPIPE_VERSION}`;
     const { FilesetResolver, HandLandmarker } = await import(`${base}/vision_bundle.mjs`);
     const fileset = await FilesetResolver.forVisionTasks(`${base}/wasm`);
-    const make = (delegate) => HandLandmarker.createFromOptions(fileset, {
+    this._make = (delegate) => HandLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: this.s.MODEL_URL, delegate },
       runningMode: "VIDEO",
       numHands: 1,
     });
-    try { return await make("GPU"); } catch { return await make("CPU"); } // repli si pas de WebGL
+    try { this._delegate = "GPU"; return await this._make("GPU"); }
+    catch { this._delegate = "CPU"; return await this._make("CPU"); } // repli si pas de WebGL
   }
 
   stop(reason = "user") {
@@ -153,7 +160,9 @@ class HandControl extends EventTarget {
     if (v.readyState < 2 || v.currentTime === this._lastVideoTime) return; // pas de nouvelle image
     this._lastVideoTime = v.currentTime;
     const now = performance.now();
-    const res = this.landmarker.detectForVideo(v, now);
+    let res;
+    try { res = this.landmarker.detectForVideo(v, now); }
+    catch (err) { this._gpuFailed(err); return; }
     const lm = res.landmarks?.[0];
     const world = res.worldLandmarks?.[0];
     this._emit("frame", { landmarks: lm || null, video: v });
@@ -196,6 +205,31 @@ class HandControl extends EventTarget {
 
     this._emit("move", { x, y, pinching: this._pinching, pinch, open });
   };
+
+  // Certains téléphones créent le mode GPU mais échouent à la détection : on bascule une fois sur le CPU.
+  async _gpuFailed(err) {
+    if (this._delegate !== "GPU" || this._switching) {
+      console.warn("[hand]", err);
+      this.stop("error");
+      this._status("error", "La détection de la main a échoué sur cet appareil.");
+      return;
+    }
+    this._switching = true;
+    this.running = false;
+    cancelAnimationFrame(this._raf);
+    this._status("loading", "Passage en mode compatible…");
+    try {
+      this.landmarker.close?.();
+      this._delegate = "CPU";
+      this.landmarker = await this._make("CPU");
+      this.running = true;
+      this._status("ready", "Main prête.");
+      this._loop();
+    } catch (e) {
+      this.stop("error");
+      this._status("error", "La détection de la main a échoué sur cet appareil.");
+    } finally { this._switching = false; }
+  }
 
   _endPinch(now, x, y) {
     this._pinching = false;

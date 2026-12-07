@@ -173,12 +173,40 @@
       .preview figcaption { display: none; }
       .cam-toggle { min-height: 40px; }
     }
+    /* ---------- loading screen: each letter flips over, "Gesture" becomes "Lab" ---------- */
+    .loader {
+      position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--bg);
+      font-family: var(--serif); font-size: clamp(64px, 14vw, 180px); line-height: 1.1;
+      transition: opacity .7s var(--ease), visibility 0s .7s;
+      animation: loader-failsafe 0s 8s forwards;            /* never stays, even if a script fails */
+    }
+    .loader.is-done { opacity: 0; visibility: hidden; }
+    .loader-words { display: grid; perspective: 800px; }
+    .loader-word { grid-area: 1 / 1; display: flex; justify-content: center; }
+    .loader-word:last-child { font-style: italic; }
+    .loader-word span { display: inline-block; backface-visibility: hidden; transform-origin: 50% 0; }
+    .loader-word:last-child span { opacity: 0; transform-origin: 50% 100%; }
+    .loader.is-flipping .loader-word:first-child span { animation: flip-out .4s cubic-bezier(.55, .09, .68, .53) forwards; animation-delay: calc(var(--i) * 44ms); }
+    .loader.is-flipping .loader-word:last-child span { animation: flip-in .4s cubic-bezier(.25, .46, .45, .94) forwards; animation-delay: calc(248ms + var(--i) * 44ms); }
+    @keyframes flip-out { to { transform: rotateX(82deg); opacity: 0; } }
+    @keyframes flip-in { from { transform: rotateX(-82deg); opacity: 0; } to { transform: rotateX(0); opacity: 1; } }
+    @keyframes loader-failsafe { to { visibility: hidden; } }
+
     @media (prefers-reduced-motion: reduce) {
+      .loader-word:last-child { display: none; }
       *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
     }
   </style>
 </head>
 <body>
+  <div class="loader" role="img" aria-label="Gesture Lab, chargement">
+    <div class="loader-words" aria-hidden="true">
+      <div class="loader-word">Gesture</div>
+      <div class="loader-word">Lab</div>
+    </div>
+  </div>
+  <noscript><style>.loader { display: none; }</style></noscript>
+
   <canvas class="stage" aria-label="Forme 3D interactive : glisse pour la faire tourner, clique pour changer de forme"></canvas>
 
   <header>
@@ -218,6 +246,33 @@
   <div class="hand-cursor" aria-hidden="true"><div class="ring"></div></div>
 
   <!-- Scripts classiques (pas de type="module") : la page marche aussi en double-cliquant le fichier. -->
+  <script>
+    // loading screen: split the words into letters, flip once, then leave when the 3D form is ready
+    (() => {
+      const loader = document.querySelector('.loader');
+      loader.querySelectorAll('.loader-word').forEach((word) => {
+        word.replaceChildren(...[...word.textContent].map((letter, i) => {
+          const span = document.createElement('span');
+          span.textContent = letter;
+          span.style.setProperty('--i', i);
+          return span;
+        }));
+      });
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const fonts = Promise.race([document.fonts.ready, wait(1500)]);
+      const formReady = new Promise((done) => {
+        const stage = document.querySelector('canvas.stage');
+        new MutationObserver((_, watch) => { if (stage.classList.contains('is-ready')) { watch.disconnect(); done(); } })
+          .observe(stage, { attributes: true, attributeFilter: ['class'] });
+      });
+      const shown = fonts.then(() => wait(600)).then(() => loader.classList.add('is-flipping')).then(() => wait(1500));
+      Promise.all([shown, Promise.race([formReady, wait(5000)])]).then(() => {
+        loader.classList.add('is-done');
+        loader.addEventListener('transitionend', () => loader.remove(), { once: true });
+      });
+    })();
+  </script>
+
   <script src="js/hand-control.js" defer></script>
   <script src="js/scene.js" defer></script>
 </body>

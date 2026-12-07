@@ -8,9 +8,7 @@
   <meta name="author" content="Shaiba Imane">
   <meta name="description" content="Une forme 3D qu'on sculpte avec la main, via la caméra (MediaPipe + three.js, 100 % local).">
   <link rel="icon" href="favicon.svg" type="image/svg+xml"> <!-- remplacée en direct par la vraie forme 3D (scene.js) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="fonts/fonts.css">
   <style>
     :root {
       --bg: #ffffff;
@@ -176,7 +174,7 @@
     /* ---------- loading screen: each letter flips over, "Gesture" becomes "Lab" ---------- */
     .loader {
       position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--bg);
-      font-family: var(--serif); font-size: clamp(64px, 14vw, 180px); line-height: 1.1;
+      font-family: var(--serif); font-size: clamp(22px, 2.4vw, 30px); line-height: 1.2;
       transition: opacity .7s var(--ease), visibility 0s .7s;
       animation: loader-failsafe 0s 8s forwards;            /* never stays, even if a script fails */
     }
@@ -186,10 +184,17 @@
     .loader-word:last-child { font-style: italic; }
     .loader-word span { display: inline-block; backface-visibility: hidden; transform-origin: 50% 0; }
     .loader-word:last-child span { opacity: 0; transform-origin: 50% 100%; }
-    .loader.is-flipping .loader-word:first-child span { animation: flip-out .4s cubic-bezier(.55, .09, .68, .53) forwards; animation-delay: calc(var(--i) * 44ms); }
-    .loader.is-flipping .loader-word:last-child span { animation: flip-in .4s cubic-bezier(.25, .46, .45, .94) forwards; animation-delay: calc(248ms + var(--i) * 44ms); }
-    @keyframes flip-out { to { transform: rotateX(82deg); opacity: 0; } }
-    @keyframes flip-in { from { transform: rotateX(-82deg); opacity: 0; } to { transform: rotateX(0); opacity: 1; } }
+    /* continuous flip: each word shows, leaves upwards, and the other one takes its place (half a cycle later) */
+    .loader.is-flipping .loader-word span { opacity: 0; animation: flip 2.4s linear infinite both; }
+    .loader.is-flipping .loader-word:first-child span { animation-delay: calc(-.4s + var(--i) * 44ms); }
+    .loader.is-flipping .loader-word:last-child span { animation-delay: calc(.8s + var(--i) * 44ms); }
+    @keyframes flip {
+      0%, 8% { transform: rotateX(-82deg); opacity: 0; transform-origin: 50% 100%; animation-timing-function: cubic-bezier(.25, .46, .45, .94); }
+      24.6%  { transform: rotateX(0); opacity: 1; transform-origin: 50% 100%; }
+      24.7%  { transform: rotateX(0); opacity: 1; transform-origin: 50% 0; }
+      50%    { transform: rotateX(0); opacity: 1; transform-origin: 50% 0; animation-timing-function: cubic-bezier(.55, .09, .68, .53); }
+      66.6%, 100% { transform: rotateX(82deg); opacity: 0; transform-origin: 50% 0; }
+    }
     @keyframes loader-failsafe { to { visibility: hidden; } }
 
     @media (prefers-reduced-motion: reduce) {
@@ -247,7 +252,7 @@
 
   <!-- Scripts classiques (pas de type="module") : la page marche aussi en double-cliquant le fichier. -->
   <script>
-    // loading screen: split the words into letters, flip once, then leave when the 3D form is ready
+    // loading screen: split the words into letters, flip in a loop, then leave when the 3D form is ready
     (() => {
       const loader = document.querySelector('.loader');
       loader.querySelectorAll('.loader-word').forEach((word) => {
@@ -265,7 +270,7 @@
         new MutationObserver((_, watch) => { if (stage.classList.contains('is-ready')) { watch.disconnect(); done(); } })
           .observe(stage, { attributes: true, attributeFilter: ['class'] });
       });
-      const shown = fonts.then(() => wait(600)).then(() => loader.classList.add('is-flipping')).then(() => wait(1500));
+      const shown = fonts.then(() => loader.classList.add('is-flipping')).then(() => wait(3200));   // long enough to see it loop
       Promise.all([shown, Promise.race([formReady, wait(5000)])]).then(() => {
         loader.classList.add('is-done');
         loader.addEventListener('transitionend', () => loader.remove(), { once: true });
